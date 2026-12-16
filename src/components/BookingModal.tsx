@@ -132,8 +132,24 @@ export default function BookingModal({
         property_type: formData.propertyType,
       };
 
-      await emailjs.send(serviceID, templateID, templateParams, publicKey);
-      
+      // Send email and CRM lead in parallel; succeed if at least one gets through.
+      const [emailResult, crmResult] = await Promise.allSettled([
+        emailjs.send(serviceID, templateID, templateParams, publicKey),
+        fetch("/api/lead", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(formData),
+        }).then((res) => {
+          if (!res.ok) throw new Error(`CRM lead failed: ${res.status}`);
+        }),
+      ]);
+
+      if (emailResult.status === "rejected") console.error("Failed to send email:", emailResult.reason);
+      if (crmResult.status === "rejected") console.error("Failed to send CRM lead:", crmResult.reason);
+      if (emailResult.status === "rejected" && crmResult.status === "rejected") {
+        throw new Error("Both email and CRM submission failed");
+      }
+
       sessionStorage.setItem("formSubmitted", "true");
       window.location.assign("/thank-you");
 
